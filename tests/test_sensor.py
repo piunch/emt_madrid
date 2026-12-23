@@ -154,6 +154,10 @@ VALID_ARRIVALS = {
                     "line": "27",
                     "stop": "72",
                     "destination": "PLAZA CASTILLA",
+                    "geometry": {
+                        "type": "Point",
+                        "coordinates": [-3.694, 40.408],
+                    },
                     "estimateArrive": 1556,
                     "DistanceBus": 1777,
                 },
@@ -464,7 +468,7 @@ async def test_bus_sensor_attributes(
     await async_setup_entry(hass, entry, add_entities)
     await hass.async_block_till_done()
 
-    assert len(entities) == 2
+    assert len(entities) == 3
     sensor = entities[0]
 
     assert sensor.name == "Bus 27 - Cibeles-Casa de America"
@@ -515,7 +519,7 @@ async def test_bus_sensor_all_lines(
     await async_setup_entry(hass, entry, add_entities)
     await hass.async_block_till_done()
 
-    assert len(entities) == 4
+    assert len(entities) == 6
     line_labels = {e.name for e in entities}
     assert "Bus 27 - Cibeles-Casa de America" in line_labels
     assert "Bus 5 - Cibeles-Casa de America" in line_labels
@@ -608,6 +612,12 @@ async def test_bus_position_sensor(hass: HomeAssistant) -> None:
         assert state.attributes[ATTR_LATITUDE] == 40.414722
         assert state.attributes[ATTR_LONGITUDE] == -3.692889
 
+        following_id = "sensor.posicion_siguiente_bus_27_cibeles_casa_de_america"
+        state = hass.states.get(following_id)
+        assert state.state == "1777"
+        assert state.attributes[ATTR_LATITUDE] == 40.408
+        assert state.attributes[ATTR_LONGITUDE] == -3.694
+
         # The next bus moves: one polled sensor refreshes the position sensor.
         bus = arrivals["data"][0]["Arrive"][0]
         bus["DistanceBus"] = 300
@@ -621,6 +631,15 @@ async def test_bus_position_sensor(hass: HomeAssistant) -> None:
         assert state.attributes[ATTR_LATITUDE] == 40.4177
         assert state.attributes[ATTR_LONGITUDE] == -3.6925
         assert len(requests) == 1
+
+        # Only one bus left: there is no following one.
+        arrivals["data"][0]["Arrive"] = [bus]
+        await async_update_entity(hass, "sensor.bus_27_cibeles_casa_de_america")
+        await hass.async_block_till_done()
+
+        state = hass.states.get(following_id)
+        assert state.state == "unknown"
+        assert ATTR_LATITUDE not in state.attributes
 
         # No more buses: the marker must disappear from the map.
         arrivals["data"][0]["Arrive"] = []

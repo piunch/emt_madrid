@@ -97,26 +97,28 @@ Once configured, you will have one sensor per line specified. If no lines are pr
 
 **longitude**: _(float)_ Longitude of the bus stop. Useful for displaying on a map card.
 
-### Bus position sensor
+### Bus position sensors
 
-Each line also gets a second sensor, `Posición bus {line} - {stop_name}`, that follows the next bus on a map. It reuses the data already fetched for the arrival time, so it makes no extra API requests.
+Each line also gets two sensors that follow its buses on a map: `Posición bus {line} - {stop_name}` for the next bus and `Posición siguiente bus {line} - {stop_name}` for the one after it. They reuse the data already fetched for the arrival time, so they make no extra API requests.
 
-**state**: _(int)_ Distance (in metres) from the next bus to the stop. It will show "unknown" when there are no more buses coming.
+**state**: _(int)_ Distance (in metres) from the bus to the stop. It will show "unknown" when there is no such bus coming.
 
-**latitude** / **longitude**: _(float)_ Current position of the next bus, as reported by EMT. They are missing when EMT does not know where the bus is.
+**latitude** / **longitude**: _(float)_ Current position of the bus, as reported by EMT. They are missing when EMT does not know where the bus is.
 
 **line**, **destination** and **stop_id**: same as in the arrival time sensor.
 
-To show the stop and the bus that is arriving in a map card:
+To show the stop and its next two buses in a map card:
 
 ```yaml
 type: map
 auto_fit: true
 entities:
   - entity: sensor.bus_27_cibeles_casa_de_america
-    label_mode: icon
-  - entity: sensor.posicion_bus_27_cibeles_casa_de_america
     label_mode: state
+  - entity: sensor.posicion_bus_27_cibeles_casa_de_america
+    label_mode: icon
+  - entity: sensor.posicion_siguiente_bus_27_cibeles_casa_de_america
+    label_mode: icon
 ```
 
 ### Getting the Stop ID

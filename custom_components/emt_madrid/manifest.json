@@ -5,7 +5,7 @@
   "documentation": "https://github.com/piunch/emt_madrid",
   "issue_tracker": "https://github.com/piunch/emt_madrid/issues",
   "codeowners": [],
-  "version": "2.1.0",
+  "version": "2.2.0",
   "iot_class": "cloud_polling",
   "requirements": ["requests"]
 }

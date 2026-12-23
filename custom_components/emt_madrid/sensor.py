@@ -56,7 +56,7 @@ from .const import (
     CONF_SENSOR_TYPE,
     DEFAULT_BICIMAD_ICON,
     DEFAULT_BUS_ICON,
-    DEFAULT_BUS_POSITION_ICON,
+    DEFAULT_FOLLOWING_BUS_ICON,
     DOMAIN,
     SENSOR_TYPE_BICIMAD,
     SENSOR_TYPE_BUS,
@@ -98,7 +98,11 @@ async def async_setup_entry(
                 stop_name = stop_info.get("bus_stop_name", "")
                 entities.extend(
                     sensor(buses_emt, entry.entry_id, stop_id, line, stop_name)
-                    for sensor in (EMTBusSensor, EMTBusPositionSensor)
+                    for sensor in (
+                        EMTBusSensor,
+                        EMTBusPositionSensor,
+                        EMTFollowingBusPositionSensor,
+                    )
                 )
             else:
                 _LOGGER.error(
@@ -209,10 +213,15 @@ class EMTBusPositionSensor(SensorEntity):
     """
 
     _attr_should_poll = False
-    _attr_icon = DEFAULT_BUS_POSITION_ICON
+    _attr_icon = DEFAULT_BUS_ICON
     _attr_device_class = SensorDeviceClass.DISTANCE
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_native_unit_of_measurement = UnitOfLength.METERS
+    _attr_suggested_display_precision = 0
+
+    _arrival_index = 0
+    _name_prefix = "Posición bus"
+    _unique_id_key = "bus_position"
 
     def __init__(
         self,
@@ -228,8 +237,10 @@ class EMTBusPositionSensor(SensorEntity):
         self._stop_id = stop_id
         self._bus_line = line
 
-        self._attr_name = f"Posición bus {line} - {stop_name}"
-        self._attr_unique_id = f"{DOMAIN}_bus_position_{entry_id}_{stop_id}_{line}"
+        self._attr_name = f"{self._name_prefix} {line} - {stop_name}"
+        self._attr_unique_id = (
+            f"{DOMAIN}_{self._unique_id_key}_{entry_id}_{stop_id}_{line}"
+        )
 
     async def async_added_to_hass(self) -> None:
         """Refresh the state whenever the stop's arrivals are updated."""
@@ -243,8 +254,8 @@ class EMTBusPositionSensor(SensorEntity):
 
     @property
     def native_value(self) -> int | None:
-        """Return the distance in metres from the next bus to the stop."""
-        return self._buses_emt.get_line_info(self._bus_line)["distance"][0]
+        """Return the distance in metres from the bus to the stop."""
+        return self._buses_emt.get_bus_distance(self._bus_line, self._arrival_index)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -256,9 +267,20 @@ class EMTBusPositionSensor(SensorEntity):
             ATTR_STOP_ID: self._stop_id,
             ATTR_ATTRIBUTION: ATTRIBUTION,
         }
-        if position := self._buses_emt.get_next_bus_position(self._bus_line):
+        position = self._buses_emt.get_bus_position(self._bus_line, self._arrival_index)
+        if position:
             attributes[ATTR_LATITUDE], attributes[ATTR_LONGITUDE] = position
         return attributes
+
+
+class EMTFollowingBusPositionSensor(EMTBusPositionSensor):
+    """Same as EMTBusPositionSensor, for the bus that comes after the next one."""
+
+    _attr_icon = DEFAULT_FOLLOWING_BUS_ICON
+
+    _arrival_index = 1
+    _name_prefix = "Posición siguiente bus"
+    _unique_id_key = "following_bus_position"
 
 
 class EMTBicimadSensor(SensorEntity):
