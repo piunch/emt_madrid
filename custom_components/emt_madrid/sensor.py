@@ -6,13 +6,22 @@ from datetime import timedelta
 import logging
 from typing import Any
 
-from homeassistant.components.sensor import SensorEntity
+from homeassistant.components.sensor import (
+    SensorDeviceClass,
+    SensorEntity,
+    SensorStateClass,
+)
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     ATTR_ATTRIBUTION,
+    UnitOfLength,
     UnitOfTime,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.dispatcher import (
+    async_dispatcher_connect,
+    async_dispatcher_send,
+)
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .bicimad import BicimadEMT
@@ -47,6 +56,7 @@ from .const import (
     CONF_SENSOR_TYPE,
     DEFAULT_BICIMAD_ICON,
     DEFAULT_BUS_ICON,
+    DEFAULT_BUS_POSITION_ICON,
     DOMAIN,
     SENSOR_TYPE_BICIMAD,
     SENSOR_TYPE_BUS,
@@ -81,18 +91,14 @@ async def async_setup_entry(
         if not lines:
             lines = list(stop_info["lines"].keys())
 
-        entities: list[EMTBusSensor] = []
+        entities: list[SensorEntity] = []
         for line in lines:
             if line in stop_info["lines"]:
                 await hass.async_add_executor_job(buses_emt.update_arrival_times, stop_id)
-                entities.append(
-                    EMTBusSensor(
-                        buses_emt,
-                        entry.entry_id,
-                        stop_id,
-                        line,
-                        stop_info.get("bus_stop_name", ""),
-                    )
+                stop_name = stop_info.get("bus_stop_name", "")
+                entities.extend(
+                    sensor(buses_emt, entry.entry_id, stop_id, line, stop_name)
+                    for sensor in (EMTBusSensor, EMTBusPositionSensor)
                 )
             else:
                 _LOGGER.error(
@@ -125,6 +131,11 @@ async def async_setup_entry(
         )
 
 
+def _signal_arrivals_updated(entry_id: str) -> str:
+    """Return the dispatcher signal sent after refreshing a stop's arrivals."""
+    return f"{DOMAIN}_{entry_id}_arrivals_updated"
+
+
 class EMTBusSensor(SensorEntity):
     """Implementation of an EMT-Madrid bus line sensor."""
 
@@ -141,6 +152,7 @@ class EMTBusSensor(SensorEntity):
     ) -> None:
         """Initialize the sensor."""
         self._buses_emt = buses_emt
+        self._entry_id = entry_id
         self._stop_id = stop_id
         self._bus_line = line
         self._stop_name = stop_name
@@ -187,6 +199,66 @@ class EMTBusSensor(SensorEntity):
         await self.hass.async_add_executor_job(
             self._buses_emt.update_arrival_times, self._stop_id
         )
+        async_dispatcher_send(self.hass, _signal_arrivals_updated(self._entry_id))
+
+
+class EMTBusPositionSensor(SensorEntity):
+    """Distance to the stop of a line's next bus, located where the bus is.
+
+    It reuses the arrivals fetched by EMTBusSensor, so it adds no API requests.
+    """
+
+    _attr_should_poll = False
+    _attr_icon = DEFAULT_BUS_POSITION_ICON
+    _attr_device_class = SensorDeviceClass.DISTANCE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = UnitOfLength.METERS
+
+    def __init__(
+        self,
+        buses_emt: BusesEMT,
+        entry_id: str,
+        stop_id: int,
+        line: str,
+        stop_name: str,
+    ) -> None:
+        """Initialize the sensor."""
+        self._buses_emt = buses_emt
+        self._entry_id = entry_id
+        self._stop_id = stop_id
+        self._bus_line = line
+
+        self._attr_name = f"Posición bus {line} - {stop_name}"
+        self._attr_unique_id = f"{DOMAIN}_bus_position_{entry_id}_{stop_id}_{line}"
+
+    async def async_added_to_hass(self) -> None:
+        """Refresh the state whenever the stop's arrivals are updated."""
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass,
+                _signal_arrivals_updated(self._entry_id),
+                self.async_write_ha_state,
+            )
+        )
+
+    @property
+    def native_value(self) -> int | None:
+        """Return the distance in metres from the next bus to the stop."""
+        return self._buses_emt.get_line_info(self._bus_line)["distance"][0]
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return the bus position, if known, and the line details."""
+        line_info = self._buses_emt.get_line_info(self._bus_line)
+        attributes = {
+            ATTR_LINE: self._bus_line,
+            ATTR_DESTINATION: line_info.get("destination"),
+            ATTR_STOP_ID: self._stop_id,
+            ATTR_ATTRIBUTION: ATTRIBUTION,
+        }
+        if position := self._buses_emt.get_next_bus_position(self._bus_line):
+            attributes[ATTR_LATITUDE], attributes[ATTR_LONGITUDE] = position
+        return attributes
 
 
 class EMTBicimadSensor(SensorEntity):

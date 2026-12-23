@@ -9,6 +9,21 @@ ENDPOINT_STOP_INFO = "v3/transport/busemtmad/stops/"
 ENDPOINT_STOPS_AROUND_STOP = "v3/transport/busemtmad/stops/arroundstop/"
 
 
+def _parse_position(arrival: dict) -> tuple[float, float] | None:
+    """Return the bus position as (latitude, longitude), or None if unknown."""
+    coordinates = (arrival.get("geometry") or {}).get("coordinates")
+    # Some descriptions of the API nest the point in an extra list.
+    if coordinates and isinstance(coordinates[0], list):
+        coordinates = coordinates[0]
+    if not coordinates or len(coordinates) < 2:
+        return None
+    longitude, latitude = coordinates[:2]
+    # The API reports 0 when the bus has no GPS fix.
+    if not latitude or not longitude:
+        return None
+    return latitude, longitude
+
+
 class BusesEMT(APIEMT):
     """API client for EMT bus stop information and arrival times."""
 
@@ -100,6 +115,7 @@ class BusesEMT(APIEMT):
                     "end_time": line.get("stopTime"),
                     "day_type": line.get("dayType"),
                     "distance": [],
+                    "position": [],
                     "arrivals": [],
                 }
         elif mode == "basic":
@@ -111,6 +127,7 @@ class BusesEMT(APIEMT):
                     "destination": line["nameA"] if to_dir == "A" else line["nameB"],
                     "origin": line["nameA"] if to_dir == "B" else line["nameB"],
                     "distance": [],
+                    "position": [],
                     "arrivals": [],
                 }
         return line_info
@@ -135,6 +152,11 @@ class BusesEMT(APIEMT):
         while len(arrivals) < 2:
             arrivals.append(None)
         return arrivals[:2]
+
+    def get_next_bus_position(self, line: str) -> tuple[float, float] | None:
+        """Return the next bus position as (latitude, longitude), if known."""
+        positions = self._stop_info["lines"].get(line, {}).get("position")
+        return positions[0] if positions else None
 
     def get_line_info(self, line: str) -> dict:
         """Retrieve the information for a specific line."""
@@ -167,6 +189,7 @@ class BusesEMT(APIEMT):
                 for line_info in self._stop_info["lines"].values():
                     line_info["arrivals"] = []
                     line_info["distance"] = []
+                    line_info["position"] = []
                 arrivals = response["data"][0].get("Arrive", [])
                 for arrival in arrivals:
                     line = arrival.get("line")
@@ -176,6 +199,7 @@ class BusesEMT(APIEMT):
                         arrival_time = min(math.trunc(estimate / 60), 45)
                         line_info["arrivals"].append(arrival_time)
                         line_info["distance"].append(arrival.get("DistanceBus"))
+                        line_info["position"].append(_parse_position(arrival))
         except (KeyError, IndexError) as e:
             raise ValueError("Unable to get the arrival times from the API") from e
         except TypeError as e:
