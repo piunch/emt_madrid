@@ -153,10 +153,15 @@ class BusesEMT(APIEMT):
             arrivals.append(None)
         return arrivals[:2]
 
-    def get_next_bus_position(self, line: str) -> tuple[float, float] | None:
-        """Return the next bus position as (latitude, longitude), if known."""
-        positions = self._stop_info["lines"].get(line, {}).get("position")
-        return positions[0] if positions else None
+    def get_bus_distance(self, line: str, index: int) -> int | None:
+        """Return the metres to the stop of the line's bus at the given arrival index."""
+        distances = self._stop_info["lines"].get(line, {}).get("distance", [])
+        return distances[index] if index < len(distances) else None
+
+    def get_bus_position(self, line: str, index: int) -> tuple[float, float] | None:
+        """Return (latitude, longitude) of the line's bus at the given arrival index."""
+        positions = self._stop_info["lines"].get(line, {}).get("position", [])
+        return positions[index] if index < len(positions) else None
 
     def get_line_info(self, line: str) -> dict:
         """Retrieve the information for a specific line."""

@@ -13,7 +13,7 @@ SENSOR_TYPE_BUS = "bus"
 SENSOR_TYPE_BICIMAD = "bicimad"
 
 DEFAULT_BUS_ICON = "mdi:bus"
-DEFAULT_BUS_POSITION_ICON = "mdi:bus-marker"
+DEFAULT_FOLLOWING_BUS_ICON = "mdi:bus-clock"
 DEFAULT_BICIMAD_ICON = "mdi:bike"
 
 ATTR_NEXT_BUS = "next_bus"
