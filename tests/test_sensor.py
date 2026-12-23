@@ -1,14 +1,18 @@
 """Tests for the EMT Madrid integration."""
 
+from copy import deepcopy
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
+from homeassistant.const import ATTR_ATTRIBUTION, CONF_EMAIL, CONF_PASSWORD
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers.entity_component import async_update_entity
 
+from custom_components.emt_madrid.buses import _parse_position
 from custom_components.emt_madrid.const import (
     ATTR_BIKES,
     ATTR_DESTINATION,
@@ -131,6 +135,10 @@ VALID_ARRIVALS = {
                     "line": "27",
                     "stop": "72",
                     "destination": "PLAZA CASTILLA",
+                    "geometry": {
+                        "type": "Point",
+                        "coordinates": [-3.692889, 40.414722],
+                    },
                     "estimateArrive": 233,
                     "DistanceBus": 674,
                 },
@@ -138,6 +146,7 @@ VALID_ARRIVALS = {
                     "line": "5",
                     "stop": "72",
                     "destination": "CHAMARTIN",
+                    "geometry": {"type": "Point", "coordinates": [0, 0]},
                     "estimateArrive": 345,
                     "DistanceBus": 1777,
                 },
@@ -262,7 +271,7 @@ def _make_request_mock(url, headers=None, data=None, method="POST"):
 
 @patch(
     "custom_components.emt_madrid.emt_madrid.APIEMT._make_request",
-    side_effect=_make_request_mock,
+    new=Mock(side_effect=_make_request_mock),
 )
 async def test_config_flow_valid_auth(
     hass: HomeAssistant,
@@ -284,7 +293,7 @@ async def test_config_flow_valid_auth(
 
 @patch(
     "custom_components.emt_madrid.emt_madrid.APIEMT._make_request",
-    side_effect=_make_request_mock,
+    new=Mock(side_effect=_make_request_mock),
 )
 async def test_config_flow_invalid_auth(
     hass: HomeAssistant,
@@ -304,7 +313,7 @@ async def test_config_flow_invalid_auth(
 
 @patch(
     "custom_components.emt_madrid.emt_madrid.APIEMT._make_request",
-    side_effect=_make_request_mock,
+    new=Mock(side_effect=_make_request_mock),
 )
 async def test_config_flow_bus_sensor(
     hass: HomeAssistant,
@@ -337,7 +346,7 @@ async def test_config_flow_bus_sensor(
 
 @patch(
     "custom_components.emt_madrid.emt_madrid.APIEMT._make_request",
-    side_effect=_make_request_mock,
+    new=Mock(side_effect=_make_request_mock),
 )
 async def test_config_flow_bus_no_lines(
     hass: HomeAssistant,
@@ -364,7 +373,7 @@ async def test_config_flow_bus_no_lines(
 
 @patch(
     "custom_components.emt_madrid.emt_madrid.APIEMT._make_request",
-    side_effect=_make_request_mock,
+    new=Mock(side_effect=_make_request_mock),
 )
 async def test_config_flow_bicimad_sensor(
     hass: HomeAssistant,
@@ -385,16 +394,16 @@ async def test_config_flow_bicimad_sensor(
 
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
-        {CONF_STATION_ID: 2139},
+        {CONF_STATION_ID: "2139"},
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
-    assert result["data"][CONF_STATION_ID] == 2139
+    assert result["data"][CONF_STATION_ID] == "2139"
     assert result["data"][CONF_SENSOR_TYPE] == SENSOR_TYPE_BICIMAD
 
 
 @patch(
     "custom_components.emt_madrid.emt_madrid.APIEMT._make_request",
-    side_effect=_make_request_mock,
+    new=Mock(side_effect=_make_request_mock),
 )
 async def test_config_flow_credential_reuse(
     hass: HomeAssistant,
@@ -431,7 +440,7 @@ async def test_config_flow_credential_reuse(
 
 @patch(
     "custom_components.emt_madrid.emt_madrid.APIEMT._make_request",
-    side_effect=_make_request_mock,
+    new=Mock(side_effect=_make_request_mock),
 )
 async def test_bus_sensor_attributes(
     hass: HomeAssistant,
@@ -455,7 +464,7 @@ async def test_bus_sensor_attributes(
     await async_setup_entry(hass, entry, add_entities)
     await hass.async_block_till_done()
 
-    assert len(entities) == 1
+    assert len(entities) == 2
     sensor = entities[0]
 
     assert sensor.name == "Bus 27 - Cibeles-Casa de America"
@@ -477,12 +486,12 @@ async def test_bus_sensor_attributes(
     assert attrs[ATTR_STOP_ADDRESS] == "Paseo de Recoletos 2"
     assert attrs[ATTR_LATITUDE] == 40.420361
     assert attrs[ATTR_LONGITUDE] == -3.692144
-    assert attrs[ATTRIBUTION] == ATTRIBUTION
+    assert attrs[ATTR_ATTRIBUTION] == ATTRIBUTION
 
 
 @patch(
     "custom_components.emt_madrid.emt_madrid.APIEMT._make_request",
-    side_effect=_make_request_mock,
+    new=Mock(side_effect=_make_request_mock),
 )
 async def test_bus_sensor_all_lines(
     hass: HomeAssistant,
@@ -506,15 +515,17 @@ async def test_bus_sensor_all_lines(
     await async_setup_entry(hass, entry, add_entities)
     await hass.async_block_till_done()
 
-    assert len(entities) == 2
+    assert len(entities) == 4
     line_labels = {e.name for e in entities}
     assert "Bus 27 - Cibeles-Casa de America" in line_labels
     assert "Bus 5 - Cibeles-Casa de America" in line_labels
+    assert "Posición bus 27 - Cibeles-Casa de America" in line_labels
+    assert "Posición bus 5 - Cibeles-Casa de America" in line_labels
 
 
 @patch(
     "custom_components.emt_madrid.emt_madrid.APIEMT._make_request",
-    side_effect=_make_request_mock,
+    new=Mock(side_effect=_make_request_mock),
 )
 async def test_bicimad_sensor_attributes(
     hass: HomeAssistant,
@@ -553,4 +564,99 @@ async def test_bicimad_sensor_attributes(
     assert attrs[ATTR_BIKES] == 5
     assert attrs[ATTR_LATITUDE] == 40.420000
     assert attrs[ATTR_LONGITUDE] == -3.707500
-    assert attrs[ATTRIBUTION] == ATTRIBUTION
+    assert attrs[ATTR_ATTRIBUTION] == ATTRIBUTION
+
+
+async def _setup_bus_entry(hass: HomeAssistant) -> None:
+    """Set up a config entry for all the lines of a stop."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={
+            CONF_EMAIL: "test@mail.com",
+            CONF_PASSWORD: "password123",
+            CONF_SENSOR_TYPE: SENSOR_TYPE_BUS,
+            CONF_STOP_ID: 72,
+            CONF_LINES: [],
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_bus_position_sensor(hass: HomeAssistant) -> None:
+    """Test the position sensor is located at the bus and follows its updates."""
+    arrivals = deepcopy(VALID_ARRIVALS)
+    requests = []
+
+    def make_request(url, **kwargs):
+        requests.append(url)
+        if "/arrives/" in url:
+            return arrivals
+        return _make_request_mock(url, **kwargs)
+
+    with patch(
+        "custom_components.emt_madrid.emt_madrid.APIEMT._make_request",
+        side_effect=make_request,
+    ):
+        await _setup_bus_entry(hass)
+
+        state = hass.states.get("sensor.posicion_bus_27_cibeles_casa_de_america")
+        assert state.state == "674"
+        assert state.attributes["unit_of_measurement"] == "m"
+        assert state.attributes[ATTR_LINE] == "27"
+        assert state.attributes[ATTR_LATITUDE] == 40.414722
+        assert state.attributes[ATTR_LONGITUDE] == -3.692889
+
+        # The next bus moves: one polled sensor refreshes the position sensor.
+        bus = arrivals["data"][0]["Arrive"][0]
+        bus["DistanceBus"] = 300
+        bus["geometry"]["coordinates"] = [-3.6925, 40.4177]
+        requests.clear()
+        await async_update_entity(hass, "sensor.bus_27_cibeles_casa_de_america")
+        await hass.async_block_till_done()
+
+        state = hass.states.get("sensor.posicion_bus_27_cibeles_casa_de_america")
+        assert state.state == "300"
+        assert state.attributes[ATTR_LATITUDE] == 40.4177
+        assert state.attributes[ATTR_LONGITUDE] == -3.6925
+        assert len(requests) == 1
+
+        # No more buses: the marker must disappear from the map.
+        arrivals["data"][0]["Arrive"] = []
+        await async_update_entity(hass, "sensor.bus_27_cibeles_casa_de_america")
+        await hass.async_block_till_done()
+
+        state = hass.states.get("sensor.posicion_bus_27_cibeles_casa_de_america")
+        assert state.state == "unknown"
+        assert ATTR_LATITUDE not in state.attributes
+
+
+@patch(
+    "custom_components.emt_madrid.emt_madrid.APIEMT._make_request",
+    new=Mock(side_effect=_make_request_mock),
+)
+async def test_bus_position_sensor_without_gps_fix(hass: HomeAssistant) -> None:
+    """Test a bus reported at 0, 0 keeps its distance but has no location."""
+    await _setup_bus_entry(hass)
+
+    state = hass.states.get("sensor.posicion_bus_5_cibeles_casa_de_america")
+    assert state.state == "1777"
+    assert ATTR_LATITUDE not in state.attributes
+    assert ATTR_LONGITUDE not in state.attributes
+
+
+@pytest.mark.parametrize(
+    ("geometry", "expected"),
+    [
+        ({"coordinates": [-3.69, 40.42]}, (40.42, -3.69)),
+        ({"coordinates": [[-3.69, 40.42]]}, (40.42, -3.69)),
+        ({"coordinates": [0.0, 0.0]}, None),
+        ({"coordinates": []}, None),
+        ({}, None),
+        (None, None),
+    ],
+)
+def test_parse_position(geometry, expected) -> None:
+    """Test the bus position is read from the arrival geometry."""
+    assert _parse_position({"geometry": geometry}) == expected
